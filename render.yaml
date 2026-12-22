@@ -16,6 +16,10 @@ services:
         sync: false
       - key: GITHUB_OAUTH_CLIENT_SECRET
         sync: false
+      # Required at startup. Render does not prompt for a sync: false variable
+      # added to an existing service: set it in the dashboard before deploying.
+      - key: TOKEN_ENCRYPTION_KEYS
+        sync: false
       - key: FRONTEND_URL
         value: "https://resolveflow-web-officialbidishas-projects.vercel.app"
     healthCheckPath: /api/health

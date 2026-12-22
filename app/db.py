@@ -8,14 +8,27 @@ the browser only ever holds an opaque, random session_id in an httpOnly
 cookie. That's what keeps a stolen/leaked cookie from being directly
 usable outside this app's own session lookup, and keeps the token out of
 anything client-visible (network tab, JS, logs of the frontend).
+
+The token is encrypted at rest (app/token_crypto.py). A row this process
+cannot decrypt is never used: the visitor is asked to sign in again.
+Plaintext rows from before encryption are deleted, not migrated, at
+startup, on every new sign-in and when their session cookie is presented.
+(The repeats matter: during a rolling deploy, an instance still running the
+old code can write plaintext after a new instance's startup cleanup.)
 """
 
 from __future__ import annotations
 
+import logging
 import secrets
 from datetime import date
 
+from cryptography.fernet import MultiFernet
 from psycopg_pool import AsyncConnectionPool
+
+from app import token_crypto
+
+log = logging.getLogger("resolveflow.db")
 
 DAILY_ANALYZE_LIMIT = 30
 
@@ -70,6 +83,15 @@ CREATE INDEX IF NOT EXISTS idx_feedback_repo_issue ON feedback(repo, issue_numbe
 """
 
 
+# Only plaintext matches. Rows encrypted with a key this process does not have
+# are left alone: during a key rotation another instance can still read them.
+_DELETE_PLAINTEXT_SESSIONS = "DELETE FROM sessions WHERE NOT starts_with(github_token, %s)"
+
+
+class SessionUnreadable(Exception):
+    """The session exists but its stored token cannot be decrypted."""
+
+
 class SessionUser:
     def __init__(self, github_user_id: int, github_login: str, github_token: str):
         self.github_user_id = github_user_id
@@ -80,27 +102,47 @@ class SessionUser:
 async def setup(pool: AsyncConnectionPool) -> None:
     async with pool.connection() as conn:
         await conn.execute(_SCHEMA)
+        cur = await conn.execute(_DELETE_PLAINTEXT_SESSIONS, (token_crypto.ENCRYPTED_PREFIX,))
+        if cur.rowcount:
+            log.warning("deleted %d session(s) holding an unencrypted token", cur.rowcount)
 
 
-async def create_session(pool: AsyncConnectionPool, github_user_id: int, github_login: str, github_token: str) -> str:
+async def create_session(
+    pool: AsyncConnectionPool, cipher: MultiFernet, github_user_id: int, github_login: str, github_token: str
+) -> str:
     session_id = secrets.token_urlsafe(32)
+    encrypted = token_crypto.encrypt_token(cipher, github_token)
     async with pool.connection() as conn:
+        await conn.execute(_DELETE_PLAINTEXT_SESSIONS, (token_crypto.ENCRYPTED_PREFIX,))
         await conn.execute(
             "INSERT INTO sessions (session_id, github_user_id, github_login, github_token) "
             "VALUES (%s, %s, %s, %s)",
-            (session_id, github_user_id, github_login, github_token),
+            (session_id, github_user_id, github_login, encrypted),
         )
     return session_id
 
 
-async def get_session_user(pool: AsyncConnectionPool, session_id: str) -> SessionUser | None:
+async def get_session_user(
+    pool: AsyncConnectionPool, cipher: MultiFernet, session_id: str
+) -> SessionUser | None:
+    """None if there is no such session. Raises SessionUnreadable if there is
+    one but its token cannot be decrypted."""
     async with pool.connection() as conn:
         cur = await conn.execute(
             "SELECT github_user_id, github_login, github_token FROM sessions WHERE session_id = %s",
             (session_id,),
         )
         row = await cur.fetchone()
-    return SessionUser(*row) if row else None
+    if row is None:
+        return None
+    github_user_id, github_login, stored = row
+    token = token_crypto.decrypt_token(cipher, stored)
+    if token is None:
+        if not stored.startswith(token_crypto.ENCRYPTED_PREFIX):
+            await delete_session(pool, session_id)
+        log.warning("unreadable session token for github_user_id=%s", github_user_id)
+        raise SessionUnreadable
+    return SessionUser(github_user_id, github_login, token)
 
 
 async def delete_session(pool: AsyncConnectionPool, session_id: str) -> None:

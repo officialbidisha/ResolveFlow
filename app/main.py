@@ -63,7 +63,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool, ConnectionPool
 from pydantic import BaseModel
 
-from app import db
+from app import db, token_crypto
 from app.limits import AnalysisGate, GateBusy
 from graph import credentials, request_context
 from graph.build import graph
@@ -75,6 +75,9 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 FRONTEND_URL = os.environ["FRONTEND_URL"]
 GITHUB_OAUTH_CLIENT_ID = os.environ["GITHUB_OAUTH_CLIENT_ID"]
 GITHUB_OAUTH_CLIENT_SECRET = os.environ["GITHUB_OAUTH_CLIENT_SECRET"]
+# Encrypts the stored GitHub tokens. Built at import so that a missing or
+# malformed key stops the process before it can serve a single request.
+TOKEN_CIPHER = token_crypto.load_cipher(os.environ.get(token_crypto.KEYS_ENV_VAR))
 
 SESSION_COOKIE = "session_id"
 
@@ -151,7 +154,10 @@ async def trace_requests(request: Request, call_next):
 
 async def current_user(request: Request) -> db.SessionUser:
     session_id = request.cookies.get(SESSION_COOKIE)
-    user = await db.get_session_user(_state["pool"], session_id) if session_id else None
+    try:
+        user = await db.get_session_user(_state["pool"], TOKEN_CIPHER, session_id) if session_id else None
+    except db.SessionUnreadable:
+        raise HTTPException(status_code=401, detail="session expired, please sign in again") from None
     if user is None:
         raise HTTPException(status_code=401, detail="not signed in")
     # Logging/audit correlation only -- authorization still comes from `user`.
@@ -262,7 +268,9 @@ async def github_callback(request: Request, code: str, state: str) -> RedirectRe
             )
         gh_user = user_resp.json()
 
-    session_id = await db.create_session(_state["pool"], gh_user["id"], gh_user["login"], access_token)
+    session_id = await db.create_session(
+        _state["pool"], TOKEN_CIPHER, gh_user["id"], gh_user["login"], access_token
+    )
 
     redirect = RedirectResponse(FRONTEND_URL)
     redirect.set_cookie(

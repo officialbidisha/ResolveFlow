@@ -6,6 +6,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Security
+- **GitHub tokens are encrypted at rest.** `sessions.github_token` now holds a
+  Fernet ciphertext (`app/token_crypto.py`), with key rotation through
+  `MultiFernet`. **Action required:** set `TOKEN_ENCRYPTION_KEYS` before
+  deploying, or the API will not start. Existing plaintext sessions are deleted,
+  so users sign in again once; a session that cannot be decrypted gets a 401.
+  Rollout and rollback: `docs/DEPLOYMENT.md`.
 - **User credentials no longer reach checkpoints.** `github_token` is gone from
   `GraphState` and from `ainvoke` input. The API binds the signed-in user's token
   per request (`graph/credentials.py`), and `execute()` resolves it at write time

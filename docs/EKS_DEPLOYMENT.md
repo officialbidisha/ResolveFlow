@@ -40,7 +40,7 @@ image signing/admission control, Bedrock / S3 Vectors retrieval (see `docs/AWS_V
 ## Known app risks this exposed (not yet fixed in app code)
 
 - Concurrent/replayed resume can post a GitHub comment twice -> design in `docs/exactly-once/`.
-- GitHub OAuth token is stored in plaintext in `sessions`. (It is no longer written into LangGraph checkpoints; see `docs/CONCURRENCY.md`.)
+- GitHub OAuth tokens in `sessions` are encrypted with `TOKEN_ENCRYPTION_KEYS`, which must be in `resolveflow-secrets` (generation and rotation: `docs/DEPLOYMENT.md`). Session ids are still stored as is, so database read access still allows acting as a signed-in user through the app. (Tokens are no longer written into LangGraph checkpoints; see `docs/CONCURRENCY.md`.) The behaviour verified above predates this change.
 - Every replica runs schema setup at boot (needs a migration Job or advisory lock).
 - ~~`tools/retrieval.py` calls Pinecone at import time~~: now initialized on first use, so a Pinecone outage fails diagnoses instead of crash-looping pods.
 - `/api/health` does not check Postgres; readiness and liveness should be separate.
