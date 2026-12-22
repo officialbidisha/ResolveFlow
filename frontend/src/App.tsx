@@ -168,6 +168,7 @@ export default function App() {
       </main>
       <footer className="footer">
         <span>Fetch, classify, diagnose, review, approve, execute</span>
+        <span>Visits are logged with IP address, browser and referring site.</span>
         <ExternalLink href="https://github.com/officialbidisha/ResolveFlow">ResolveFlow on GitHub</ExternalLink>
       </footer>
       {signIn && <SignInDialog {...signIn} onClose={() => setSignIn(null)} />}

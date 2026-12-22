@@ -6,6 +6,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Visit source logging.** Each page load writes one `visit` line to the API log
+  with the IP address, browser, referring site's hostname and the link's `?ref=`
+  tag (for example `?ref=resume`). Nothing is stored in the database, and the
+  page footer says so. After a sign-in, the referrer can read `github.com`.
 - **Sign-in history.** A `users` table keeps each GitHub account's ID, username,
   and first and last sign-in times. It survives logout and holds no token.
   Existing sessions seed it at startup, before plaintext sessions are deleted.

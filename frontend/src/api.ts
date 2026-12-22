@@ -1,4 +1,5 @@
 import type { GraphResult } from "./types";
+import { visitHeaders } from "./visit";
 
 // "" (same-origin, relative /api/... paths) in production — vercel.json
 // proxies /api/* to the Render backend server-side, so the browser only
@@ -77,7 +78,10 @@ const WAKE_TIMEOUT_MS = 90_000;
 /** Resolves to null only when the server says "not signed in"; any other failure throws. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   try {
-    return await request<CurrentUser>("/api/auth/me", { signal: AbortSignal.timeout(WAKE_TIMEOUT_MS) });
+    return await request<CurrentUser>("/api/auth/me", {
+      headers: visitHeaders(),
+      signal: AbortSignal.timeout(WAKE_TIMEOUT_MS),
+    });
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return null;
     throw err;
