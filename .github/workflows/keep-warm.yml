@@ -1,16 +1,21 @@
 name: Keep backend warm
 
-# Pings the Render free-tier backend so it doesn't spin down from
-# inactivity (free tier sleeps after ~15 min idle, then takes 30-50s to
-# wake on the next request). This only narrows the cold-start window
-# while the schedule is enabled — it doesn't guarantee warmth (GitHub
-# Actions schedules can slip under load, and this workflow itself only
-# runs on activity within 60 days per repo). Meant to be turned on
-# before a live demo/interview and deleted or disabled afterward, not
-# run indefinitely — it eats into the 750 free instance-hours/month.
+# Backstop only. This does NOT keep the backend awake. The API does that
+# itself by pinging its own public URL every 10 minutes (app/keep_awake.py).
+# That self-ping cannot wake an instance that is already asleep, and this can.
+#
+# The cron below asks for every 10 minutes, but GitHub delays and drops
+# scheduled runs under load. In December 2026 the real gaps between runs of
+# this workflow were roughly 2 to 10 hours, far longer than Render's 15 minute
+# idle limit. So expect it to wake a sleeping backend within hours, not
+# minutes. GitHub also disables scheduled workflows in public repos after 60
+# days without repository activity.
+#
+# To let the backend sleep and save free instance hours, set KEEP_AWAKE=false
+# on Render and disable this workflow. See docs/DEPLOYMENT.md.
 on:
   schedule:
-    - cron: "*/10 * * * *" # every 10 minutes
+    - cron: "*/10 * * * *" # requested, not what GitHub delivers
   workflow_dispatch: {} # allow a manual run from the Actions tab
 
 permissions: {} # only pings a public URL; needs no GITHUB_TOKEN scopes
