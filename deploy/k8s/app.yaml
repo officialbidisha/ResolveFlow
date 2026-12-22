@@ -17,6 +17,7 @@ spec:
           image: resolveflow:v1             # in EKS: <acct>.dkr.ecr.<region>.amazonaws.com/resolveflow@sha256:...
           imagePullPolicy: Never            # local only
           ports: [{containerPort: 8000}]
+          # The secret must include TOKEN_ENCRYPTION_KEYS or the pod will not start.
           envFrom: [{secretRef: {name: resolveflow-secrets}}]
           env:
             - {name: DATABASE_URL, value: "postgresql://postgres:localonly@postgres:5432/resolveflow"}

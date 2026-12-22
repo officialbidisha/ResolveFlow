@@ -17,6 +17,7 @@ spec:
           image: <ACCOUNT_ID>.dkr.ecr.ap-southeast-2.amazonaws.com/resolveflow@sha256:<DIGEST>   # from deploy/aws/ecr-push.sh output
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 8000}]
+          # The secret must include TOKEN_ENCRYPTION_KEYS or the pod will not start.
           envFrom: [{secretRef: {name: resolveflow-secrets}}]
           env:
             - {name: DATABASE_URL, value: "postgresql://postgres:localonly@postgres:5432/resolveflow"}

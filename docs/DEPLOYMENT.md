@@ -67,9 +67,61 @@ PINECONE_API_KEY=...             # Pinecone key
 GITHUB_OAUTH_CLIENT_ID=...       # GitHub OAuth app ID
 GITHUB_OAUTH_CLIENT_SECRET=...   # GitHub OAuth secret
 FRONTEND_URL=https://resolveflow-web-officialbidishas-projects.vercel.app
+TOKEN_ENCRYPTION_KEYS=...        # required; see "Token encryption key" below
 ```
 
 Set in Render Dashboard → Environment
+
+### Token encryption key
+
+GitHub tokens in the `sessions` table are encrypted with
+`TOKEN_ENCRYPTION_KEYS`. The API refuses to start if it is missing or
+malformed.
+
+Generate a key:
+
+```bash
+uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+**Order matters: set the variable in Render BEFORE deploying the code that
+needs it.** A push to `main` deploys automatically, so set it before merging.
+`render.yaml` declares it with `sync: false`, which Render does not prompt for
+on an existing service: add it by hand under Environment. Keep a copy in a
+password manager. If the key is lost, nobody's data is lost, but everyone has
+to sign in again.
+
+**First deploy of encryption.** Sessions stored in plaintext are deleted, so
+every user signs in again once. While old and new instances overlap, a request
+that reaches the other version can fail; signing in again after the deploy
+fixes it. After the old instance is gone, this should return 0 (if not,
+restart the service once, which repeats the cleanup):
+
+```sql
+SELECT count(*) FROM sessions WHERE NOT starts_with(github_token, 'fernet:');
+```
+
+Deleting a row does not scrub it from database backups or from disk pages not
+yet vacuumed. Tokens that were stored in plaintext should be treated as
+exposed to anyone who had database access: revoke them in the GitHub OAuth App
+settings if that is a concern.
+
+**Rotating the key.** Do it in two deploys so that instances running side by
+side can always read each other's sessions:
+
+1. Set `TOKEN_ENCRYPTION_KEYS=<old>,<new>` and deploy.
+2. Set `TOKEN_ENCRYPTION_KEYS=<new>,<old>` and deploy. New sessions use the new key.
+3. At least 30 days later (the session cookie lifetime), set
+   `TOKEN_ENCRYPTION_KEYS=<new>` and deploy.
+
+If a key has leaked, skip the steps: set only a new key, deploy, and run
+`DELETE FROM sessions;`. Everyone signs in again. Revoke the GitHub tokens too
+if the database may also have been read.
+
+**Rolling back to a release without encryption.** The old code would send the
+encrypted value to GitHub as if it were a token. After the rollback is live,
+run `DELETE FROM sessions;` so users sign in again cleanly. Tokens stored from
+then on are plaintext; re-deploying the encrypted release deletes them.
 
 ## Manual Deployment
 
