@@ -63,7 +63,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool, ConnectionPool
 from pydantic import BaseModel
 
-from app import db, keep_awake, token_crypto
+from app import db, keep_awake, token_crypto, visits
 from app.limits import AnalysisGate, GateBusy
 from graph import credentials, request_context
 from graph.build import graph
@@ -280,7 +280,8 @@ async def github_callback(request: Request, code: str, state: str) -> RedirectRe
     return redirect
 
 
-@app.get("/api/auth/me")
+# As a route dependency, log_visit runs before current_user can answer 401.
+@app.get("/api/auth/me", dependencies=[Depends(visits.log_visit)])
 async def auth_me(user: db.SessionUser = Depends(current_user)) -> dict:
     return {"login": user.github_login}
 
