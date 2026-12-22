@@ -69,7 +69,7 @@ from graph import credentials, request_context
 from graph.build import graph
 from graph.resume import NothingToResume, aresume_or_retry
 from graph.serde import get_serde
-from tools import side_effects
+from tools import github_client, side_effects
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 FRONTEND_URL = os.environ["FRONTEND_URL"]
@@ -314,6 +314,9 @@ async def analyze(req: AnalyzeRequest, user: db.SessionUser = Depends(current_us
                 # graph input or config: both are persisted in checkpoints.
                 with credentials.acting_as(user.github_token):
                     result = await _state["compiled_graph"].ainvoke({"issue_url": req.issue_url}, config)
+            except github_client.IssueNotFound as exc:
+                log.info("analyze issue not found thread=%s: %s", thread_id, exc)
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
             except Exception as exc:  # noqa: BLE001 -- surfacing any pipeline failure to the client is the point
                 log.warning("analyze failed thread=%s: %s", thread_id, exc)
                 raise HTTPException(status_code=502, detail=str(exc)) from exc

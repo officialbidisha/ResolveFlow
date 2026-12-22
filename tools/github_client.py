@@ -24,6 +24,15 @@ GITHUB_API = "https://api.github.com"
 TIMEOUT = 10
 
 
+class IssueNotFound(requests.HTTPError):
+    """GitHub answered 404 or 410 for the issue itself.
+
+    GitHub also answers 404 for a private repo the token cannot see, so the
+    message cannot say which it was. Still an HTTPError, so callers that
+    catch that keep working.
+    """
+
+
 def _headers(token: str | None = None) -> dict:
     token = token or os.environ.get("GITHUB_TOKEN")
     if not token:
@@ -38,11 +47,22 @@ def _write_headers(token: str | None) -> dict:
     return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
 
 
+def _raise_for_issue_status(resp: requests.Response, repo: str, issue_number: int) -> None:
+    """raise_for_status() for reads addressed to one issue. All of them use
+    this, not just get_issue: afetch_evidence runs them concurrently, and
+    whichever fails first is the error the user sees."""
+    if resp.status_code in (404, 410):
+        raise IssueNotFound(
+            f"Issue {repo}#{issue_number} was not found, or you don't have access to it", response=resp
+        )
+    resp.raise_for_status()
+
+
 def get_issue(repo: str, issue_number: int, token: str | None = None) -> dict:
     resp = requests.get(
         f"{GITHUB_API}/repos/{repo}/issues/{issue_number}", headers=_headers(token), timeout=TIMEOUT
     )
-    resp.raise_for_status()
+    _raise_for_issue_status(resp, repo, issue_number)
     return resp.json()
 
 
@@ -76,7 +96,7 @@ def get_comments(repo: str, issue_number: int, token: str | None = None) -> list
     resp = requests.get(
         f"{GITHUB_API}/repos/{repo}/issues/{issue_number}/comments", headers=_headers(token), timeout=TIMEOUT
     )
-    resp.raise_for_status()
+    _raise_for_issue_status(resp, repo, issue_number)
     return resp.json()
 
 
@@ -135,7 +155,7 @@ def get_linked_pull_request(repo: str, issue_number: int, token: str | None = No
     resp = requests.get(
         f"{GITHUB_API}/repos/{repo}/issues/{issue_number}/timeline", headers=_headers(token), timeout=TIMEOUT
     )
-    resp.raise_for_status()
+    _raise_for_issue_status(resp, repo, issue_number)
     for event in resp.json():
         if event.get("event") != "cross-referenced":
             continue

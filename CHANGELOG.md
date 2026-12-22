@@ -27,6 +27,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   change still hold tokens until those threads are deleted.
 
 ### Fixed
+- **A missing issue is a 404, not a 502.** `/api/analyze` now says the issue was
+  not found or is not accessible when GitHub answers 404 or 410 for it. Other
+  GitHub failures are still a 502.
 - **Approval flow is safe to retry.** `execute()` now records the comment and the
   label as separate operations in Postgres (`tools/side_effects.py`, table
   `github_side_effects`), promoting `docs/exactly-once/` into the real path.
