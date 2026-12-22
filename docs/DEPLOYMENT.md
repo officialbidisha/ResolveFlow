@@ -210,8 +210,28 @@ Before pushing to main:
 
 Current setup runs on Render's free tier with:
 - **Limits:** 0.5 GB RAM, auto-stops after 15 min inactivity
-- **Cold starts:** ~30s on first request after inactivity
-- **Workaround:** The `keep-warm.yml` workflow pings the API every 15 min
+- **Cold starts:** about one minute on the first request after a spin-down
+- **Workaround:** the API pings its own public `/api/health` every 10 minutes
+  (`app/keep_awake.py`), which counts as inbound traffic. It runs only where
+  Render sets `RENDER_EXTERNAL_URL`. Set `KEEP_AWAKE=false` to turn it off.
+- **Backstop:** `keep-warm.yml` can wake a backend that is already asleep, which
+  the self-ping cannot. It does not keep the backend awake: GitHub has been
+  starting it hours apart, not every 10 minutes as its cron asks.
+
+**Instance hours.** Render grants each workspace 750 free instance hours per
+calendar month, shared by all its free web services. One service awake around
+the clock uses 720 hours in a 30-day month and 744 in a 31-day month. That
+leaves almost nothing for a second free web service. When the hours run out,
+Render suspends every free web service in the workspace until the next month,
+which is worse than a cold start. Check usage on the Billing page of the Render
+dashboard, and set `KEEP_AWAKE=false` if the workspace runs anything else free.
+
+**This is best effort.** Render can restart a free service at any time and says
+not to use free instances for production. A paid instance is the only
+guaranteed fix, because paid services do not spin down.
+
+Sources: [free tier](https://render.com/docs/free),
+[cost of keeping a free service awake](https://render.com/articles/do-render-apps-sleep-or-have-cold-starts).
 
 ### Scaling Up
 
@@ -278,15 +298,18 @@ curl https://resolveflow-1h99.onrender.com/api/health
 
 ### Slow cold starts
 
-Backend is on free tier and gets cold-stopped after 15 min idle.
+The free tier stops the backend after 15 minutes without inbound traffic. The
+API's self-ping normally prevents that. If it still sleeps:
 
-```bash
-# The keep-warm workflow prevents this
-# Check that .github/workflows/keep-warm.yml is running:
-# Go to GitHub → Actions → "Keep Render warm"
+1. Look in the Render logs for `keep-awake on` at startup. If it is missing,
+   check that `KEEP_AWAKE` is not set to `false`.
+2. Look for `keep-awake ping failed` warnings after that.
+3. Check the free instance hours on the Render Billing page. If they are used
+   up, the service is suspended until next month and no ping can wake it.
+4. To wake it now, open `/api/health`, or run the "Keep backend warm" workflow
+   from GitHub Actions.
 
-# If still slow, upgrade to paid Render plan
-```
+For a guarantee, upgrade to a paid Render plan.
 
 ## Cost
 

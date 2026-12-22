@@ -63,7 +63,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg_pool import AsyncConnectionPool, ConnectionPool
 from pydantic import BaseModel
 
-from app import db, token_crypto
+from app import db, keep_awake, token_crypto
 from app.limits import AnalysisGate, GateBusy
 from graph import credentials, request_context
 from graph.build import graph
@@ -120,7 +120,8 @@ async def lifespan(app: FastAPI):
         _state["pool"] = pool
         _state["analysis_gate"] = AnalysisGate(MAX_CONCURRENT_ANALYSES, ANALYZE_QUEUE_WAIT_SECONDS)
         try:
-            yield
+            async with keep_awake.running():
+                yield
         finally:
             ledger_pool.close()
     _state.clear()
