@@ -9,15 +9,41 @@ import type { GraphResult } from "./types";
 // Local dev has no such proxy, so it still talks to localhost:8000 directly.
 const API_URL = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
 
-// credentials: "include" on every call — the backend authenticates via the
+// Carries the HTTP status so callers can tell "signed out" (401) from "the
+// server is asleep or unreachable". Status 0 means no usable response at all.
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+const NO_RESPONSE = "The server did not respond. It may still be waking up, or your connection may be down.";
+
+// credentials: "include" on every call: the backend authenticates via the
 // httpOnly session_id cookie set by /api/auth/github/callback, not a header.
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { credentials: "include", ...options });
-  if (!res.ok) {
-    const detail = await res.json().catch(() => null);
-    throw new Error(detail?.detail ?? `Request failed (${res.status})`);
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { credentials: "include", ...options });
+  } catch {
+    throw new ApiError(NO_RESPONSE, 0);
   }
-  return res.json();
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    // FastAPI sends a string for HTTPException and a list for validation errors.
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    throw new ApiError(detail ?? `The server returned an error (${res.status}).`, res.status);
+  }
+  try {
+    return await res.json();
+  } catch {
+    // A 200 that is not JSON is a proxy or host holding page, not our API.
+    throw new ApiError(NO_RESPONSE, 0);
+  }
 }
 
 function post<T>(path: string, body: unknown): Promise<T> {
@@ -45,11 +71,16 @@ export interface CurrentUser {
 // via <a href>, not this module.
 export const GITHUB_LOGIN_URL = `${API_URL}/api/auth/github/login`;
 
+// Longer than Render's worst cold start, so only a real outage hits it.
+const WAKE_TIMEOUT_MS = 90_000;
+
+/** Resolves to null only when the server says "not signed in"; any other failure throws. */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   try {
-    return await request<CurrentUser>("/api/auth/me");
-  } catch {
-    return null;
+    return await request<CurrentUser>("/api/auth/me", { signal: AbortSignal.timeout(WAKE_TIMEOUT_MS) });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return null;
+    throw err;
   }
 }
 
