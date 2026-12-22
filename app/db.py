@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- One row per GitHub account that has ever signed in. Logging out deletes the
+-- session row, so this is the only lasting record of who used the app. It
+-- never holds a token.
+CREATE TABLE IF NOT EXISTS users (
+    github_user_id   BIGINT PRIMARY KEY,
+    github_login     TEXT NOT NULL,
+    first_sign_in_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_sign_in_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS thread_owners (
     thread_id       TEXT PRIMARY KEY,
     github_user_id  BIGINT NOT NULL,
@@ -88,6 +98,17 @@ CREATE INDEX IF NOT EXISTS idx_feedback_repo_issue ON feedback(repo, issue_numbe
 _DELETE_PLAINTEXT_SESSIONS = "DELETE FROM sessions WHERE NOT starts_with(github_token, %s)"
 
 
+# Seeds users from sessions that predate the table. Must run before the
+# plaintext cleanup, which deletes those sessions.
+_BACKFILL_USERS = """
+INSERT INTO users (github_user_id, github_login, first_sign_in_at, last_sign_in_at)
+SELECT github_user_id, (array_agg(github_login ORDER BY created_at DESC))[1], min(created_at), max(created_at)
+FROM sessions
+GROUP BY github_user_id
+ON CONFLICT (github_user_id) DO NOTHING
+"""
+
+
 class SessionUnreadable(Exception):
     """The session exists but its stored token cannot be decrypted."""
 
@@ -102,6 +123,7 @@ class SessionUser:
 async def setup(pool: AsyncConnectionPool) -> None:
     async with pool.connection() as conn:
         await conn.execute(_SCHEMA)
+        await conn.execute(_BACKFILL_USERS)
         cur = await conn.execute(_DELETE_PLAINTEXT_SESSIONS, (token_crypto.ENCRYPTED_PREFIX,))
         if cur.rowcount:
             log.warning("deleted %d session(s) holding an unencrypted token", cur.rowcount)
@@ -118,6 +140,13 @@ async def create_session(
             "INSERT INTO sessions (session_id, github_user_id, github_login, github_token) "
             "VALUES (%s, %s, %s, %s)",
             (session_id, github_user_id, github_login, encrypted),
+        )
+        # The login is refreshed because GitHub accounts can be renamed.
+        await conn.execute(
+            "INSERT INTO users (github_user_id, github_login) VALUES (%s, %s) "
+            "ON CONFLICT (github_user_id) DO UPDATE SET "
+            "github_login = EXCLUDED.github_login, last_sign_in_at = now()",
+            (github_user_id, github_login),
         )
     return session_id
 

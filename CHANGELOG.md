@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Sign-in history.** A `users` table keeps each GitHub account's ID, username,
+  and first and last sign-in times. It survives logout and holds no token.
+  Existing sessions seed it at startup, before plaintext sessions are deleted.
+
 ### Security
 - **GitHub tokens are encrypted at rest.** `sessions.github_token` now holds a
   Fernet ciphertext (`app/token_crypto.py`), with key rotation through
