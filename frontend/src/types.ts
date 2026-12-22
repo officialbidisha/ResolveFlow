@@ -40,7 +40,9 @@ export interface PendingApproval {
 }
 
 export interface ExecutionResult {
-  comment?: { id: number } | Record<string, unknown>;
+  // `status: "in_progress"` instead of an id means another request already
+  // claimed this write and its outcome is not known yet (tools/side_effects.py).
+  comment?: { id?: number; html_url?: string | null; status?: string };
   label?: { ok: boolean } | Record<string, unknown>;
   // Set instead of `label` when the comment posted but adding the label
   // failed (e.g. 403 — commenting is open to any authenticated user on a
